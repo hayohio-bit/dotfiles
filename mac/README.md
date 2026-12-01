@@ -124,7 +124,7 @@ App Store 를 아예 쓰지 않겠다면 `Brewfile` 아래쪽의 `mas` 두 줄�
 
 아래가 모두 버전 문자열을 출력하면 정상이다.
 
-`node` / `python` / `java` / `bun` 은 mise shim 이 응답하므로,
+`node` / `python` / `java` / `bun` 은 `mise activate` 가 PATH 앞에 넣은 mise 설치 경로에서 응답하므로,
 출력되는 버전은 `configs/mise.toml` 에 적힌 기본값이다.
 
 ```bash
@@ -134,7 +134,7 @@ gh --version
 rg --version           # ripgrep
 mise --version
 
-node -v                # v24.x.x  (mise 기본값 = 최신 LTS)
+node -v                # 최신 LTS 버전  (mise.toml 의 node = "lts")
 python --version       # Python 3.13.x
 java -version          # openjdk version "21.0.x"  (Temurin)
 ```
@@ -209,8 +209,9 @@ docker run --rm hello-world
 which -a node python java
 ```
 
-mise 의 shim 경로(`~/.local/share/mise/shims/...`)가 먼저 나와야 한다.
-Homebrew 경로나 `/usr/bin` 이 먼저 나오면 PATH 순서 문제다.
+mise 의 설치 경로(`~/.local/share/mise/installs/...`)가 먼저 나와야 한다.
+`mise activate` 는 각 도구의 설치 경로를 PATH 맨 앞에 넣고, shim 경로(`~/.local/share/mise/shims`)는
+그 뒤에 둔다. Homebrew 경로나 `/usr/bin` 이 먼저 나오면 PATH 순서 문제다.
 2단계의 `shellenv` 줄이 `~/.zprofile` 에, 2-2단계의 `mise activate` 줄이 `~/.zshrc` 에 있는지,
 그리고 다른 PATH 설정과의 순서를 확인한다.
 
@@ -343,7 +344,9 @@ Homebrew 가 아닌 방법으로(공식 dmg 등) 이미 설치한 앱이 있으�
 
 ### `~/.gitconfig` 가 덮어써짐
 
-`bootstrap.sh` 는 덮어쓰기 전 `~/.gitconfig.bak` 으로 백업한다.
+`bootstrap.sh` 는 덮어쓰기 전 `~/.gitconfig.bak` 으로 백업한다. `.bak` 이 이미 있으면
+`~/.gitconfig.<날짜-시각>.bak` 으로 따로 남겨 첫 실행 전 원본이 덮어써지지 않게 한다.
+mise 의 `~/.config/mise/config.toml` 도 같은 방식으로 백업한 뒤 덮어쓴다.
 백업본을 열어 PC 고유 설정을 `~/.gitconfig.local` 로 옮기면 된다.
 
 설정 파일만 건드리지 않으려면 `--skip-configs` 를 쓴다.
@@ -385,7 +388,7 @@ dotfiles/
 | 2-1 | keg-only 패키지(`rustup`)의 bin 경로를 `~/.zprofile` 의 PATH 에 추가 |
 | 2-2 | `~/.zshrc` 에 `eval "$(mise activate zsh)"` 추가 |
 | 2-3 | `docker compose` 플러그인을 `~/.docker/cli-plugins` 에 심볼릭 링크 |
-| 3 | `configs/` 의 설정 파일을 배치 (기존 파일은 `.bak` 으로 백업) |
+| 3 | `configs/` 의 설정 파일을 배치 (기존 파일은 `.bak` 으로 백업, 이미 있으면 시각을 붙인 이름) |
 | 3-1 | `mise install` 로 `configs/mise.toml` 의 기본 런타임 설치 |
 | 4 | `install-manual-apps.sh` 실행 |
 | 5 | 누적된 경고 요약 출력 |
@@ -398,13 +401,15 @@ dotfiles/
 | 옵션 | 설명 |
 |---|---|
 | `--dry-run` | 실제 변경 없이 수행할 작업만 출력 |
-| `--skip-brew` | Homebrew 설치와 `brew bundle` 단계 생략 |
-| `--skip-configs` | 설정 파일 복사 생략 |
+| `--skip-brew` | Homebrew 설치, `brew bundle`, `~/.zprofile` 의 `shellenv` 추가, 2-1·2-2·2-3 단계 생략 |
+| `--skip-configs` | 설정 파일 복사(3)와 mise 런타임 설치(3-1) 생략 |
 | `--upgrade-existing` | 이미 설치된 앱도 최신 버전으로 갱신 |
-| `--home-path <경로>` | 설정 파일 복사 대상 지정 (기본값 `$HOME`) |
+| `--home-path <경로>` | 설정 파일과 `.zprofile`·`.zshrc`·`.docker/cli-plugins` 를 둘 홈 지정 (기본값 `$HOME`) |
 | `--help` | 사용법 출력 |
 
 `--home-path` 는 빈 디렉터리를 지정해 실제 홈을 건드리지 않고 배치 결과를 확인할 때 쓴다.
+실제 홈이 아니면 3-1 단계의 `mise install` 을 건너뛰고(mise 는 실제 홈의 설정을 읽고 실제 홈에 설치하기 때문이다),
+4단계는 다운로드 페이지를 열지 않고 목록만 출력한다.
 
 ```bash
 ./bootstrap.sh --skip-brew --home-path /tmp/newmac

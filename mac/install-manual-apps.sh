@@ -17,7 +17,7 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --list-only) LIST_ONLY=1 ;;
     --force)     FORCE=1 ;;
-    -h|--help)   sed -n '3,11p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help)   sed -n '3,9p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *)           printf '알 수 없는 옵션: %s\n' "$1" >&2; exit 2 ;;
   esac
   shift
