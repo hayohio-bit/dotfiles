@@ -326,6 +326,28 @@ brew install <formula>
 brew install --cask <cask>
 ```
 
+### `gh auth logout` 후에도 git push 가 예전 계정으로 됨
+
+Homebrew 의 git 은 시스템 설정에 `credential.helper = osxkeychain` 을 넣고, 이 리포지토리의
+`.gitconfig` 는 그 뒤에 gh helper 를 추가한다. git 은 helper 를 등록된 순서대로 실행하므로
+GitHub 요청에도 키체인을 먼저 본다. 키체인에 값이 없으면 gh 가 응답하고, 인증에 성공하면 git 이
+그 토큰을 키체인에도 저장한다. 그래서 첫 push 이후에는 GitHub 토큰이 gh 와 키체인 두 곳에 있다.
+
+계정을 바꾸거나 토큰을 폐기할 때는 `gh auth logout` 과 함께 키체인의 github.com 항목도 지운다.
+
+```bash
+printf 'protocol=https\nhost=github.com\n\n' | git credential-osxkeychain erase
+```
+
+이 Mac 에서만 gh 토큰을 쓰게 하려면 `~/.gitconfig.local` 에 아래를 넣는다.
+빈 `helper =` 줄이 앞에서 쌓인 helper 목록을 비우므로, github.com 에는 gh 만 쓰인다.
+
+```ini
+[credential "https://github.com"]
+	helper =
+	helper = !gh auth git-credential
+```
+
 ### 이미 설치된 앱이 있는 Mac 에서 실행할 때
 
 `bootstrap.sh` 는 `brew bundle` 에 `--no-upgrade` 를 붙여 실행한다.

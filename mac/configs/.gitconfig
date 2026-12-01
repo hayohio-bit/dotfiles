@@ -41,6 +41,8 @@
 	lg = log --oneline --graph --decorate --all
 	last = log -1 HEAD --stat
 
+# GitHub 인증은 gh 토큰을 쓴다. 단, 시스템 설정의 helper(Windows: manager, macOS: osxkeychain)가
+# 목록 앞에 있어 먼저 실행된다. gh 만 쓰게 하는 방법은 OS 별 README 의 문제 해결 절 참고.
 [credential "https://github.com"]
 	helper = !gh auth git-credential
 

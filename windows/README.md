@@ -370,6 +370,26 @@ mise ls                 # 지금 무엇이 잡혔고 어느 파일이 지정했�
 GitHub → Settings → Developer settings → Personal access tokens 에서 `repo` 권한 토큰을 만들고,
 `gh auth login` → `Paste an authentication token` 을 선택한다.
 
+### 첫 push 때 Git Credential Manager 로그인 창이 뜸
+
+정상 동작이다. Git for Windows 는 시스템 설정(`C:\Program Files\Git\etc\gitconfig`)에
+`credential.helper = manager` 를 넣고, 이 리포지토리의 `.gitconfig` 는 그 뒤에 gh helper 를 추가한다.
+git 은 helper 를 등록된 순서대로 실행하므로 GitHub 요청에도 Git Credential Manager 가 먼저 응답한다.
+창에서 GitHub 로그인을 마치면 Git Credential Manager 가 자격 증명을 저장하고, 다음부터는 창 없이 그 값을 쓴다.
+
+그래서 GitHub 토큰이 gh(`gh auth login`)와 Git Credential Manager 두 곳에 따로 저장된다.
+계정을 바꾸거나 토큰을 폐기할 때는 `gh auth logout` 과 함께, Windows 자격 증명 관리자의
+`git:https://github.com` 항목도 지운다.
+
+이 PC 에서만 gh 토큰을 쓰게 하려면 `~/.gitconfig.local` 에 아래를 넣는다.
+빈 `helper =` 줄이 앞에서 쌓인 helper 목록을 비우므로, github.com 에는 gh 만 쓰인다.
+
+```ini
+[credential "https://github.com"]
+	helper =
+	helper = !gh auth git-credential
+```
+
 ### 기존 PC 에서 실행해 `.gitconfig` 가 덮어써짐
 
 bootstrap 은 덮어쓰기 전 `$HOME\.gitconfig.bak` 으로 백업한다.
