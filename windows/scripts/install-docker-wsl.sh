@@ -28,7 +28,7 @@ DRY_RUN=0
 for arg in "$@"; do
   case "$arg" in
     --dry-run) DRY_RUN=1 ;;
-    -h|--help) sed -n '2,25p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,24p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) printf '알 수 없는 옵션: %s\n' "$arg" >&2; exit 2 ;;
   esac
 done
@@ -152,8 +152,13 @@ if [ -f "$KEYRING" ] && [ -f "$APT_LIST" ] &&
    [ "$(cat "$APT_LIST" 2>/dev/null)" = "$REPO_LINE" ]; then
   ok "저장소가 이미 등록되어 있습니다."
 else
-  if [ -f "$APT_LIST" ]; then
-    info "기존 $APT_LIST 내용이 현재 배포판과 달라 다시 씁니다."
+  # 키링만 없고 목록은 맞는 경우에도 이 분기로 들어오므로, 내용이 다를 때만 지운다.
+  if [ -f "$APT_LIST" ] && [ "$(cat "$APT_LIST" 2>/dev/null)" != "$REPO_LINE" ]; then
+    # 아래 apt-get update 보다 먼저 지운다. 이전 코드네임이 남은 목록을 둔 채 update 를
+    # 실행하면 그 항목의 404 때문에 update 가 실패해, 고치려던 상황에서 오히려 실패로 끝난다.
+    # 목록은 키를 받은 뒤 아래에서 새로 쓴다.
+    info "기존 $APT_LIST 내용이 현재 배포판과 달라 지우고 다시 씁니다."
+    run sudo rm -f "$APT_LIST" || fail "기존 $APT_LIST 를 지우지 못했습니다."
   fi
   # ca-certificates 와 curl 은 GPG 키를 받는 데 필요하고,
   # 최소 이미지에는 빠져 있을 수 있어 먼저 깐다.
@@ -162,14 +167,25 @@ else
 
   run sudo install -m 0755 -d /etc/apt/keyrings || fail "/etc/apt/keyrings 생성 실패"
 
+  # 키가 없는 채로 목록을 쓰면 signed-by 가 없는 파일을 가리켜, 다시 실행하기 전까지
+  # 이 배포판의 모든 apt update 가 Docker 저장소 오류를 낸다. 키를 받았을 때만 목록을 쓴다.
+  KEY_READY=0
   if [ "$DRY_RUN" -eq 1 ]; then
     plan "GPG 키 내려받기 -> $KEYRING"
+    KEY_READY=1
   else
     if sudo curl -fsSL "https://download.docker.com/linux/$DISTRO_ID/gpg" -o "$KEYRING"; then
       sudo chmod a+r "$KEYRING"
       ok "GPG 키 등록: $KEYRING"
+      KEY_READY=1
     else
       fail "GPG 키를 내려받지 못했습니다. 네트워크나 프록시를 확인하세요."
+      # 이전 실행이 받아 둔 키링이 남아 있으면 그 키로 목록을 쓴다. 쓰지 않으면 위에서
+      # 낡은 목록을 지운 채 끝나 Docker 저장소가 아예 등록되지 않은 상태가 된다.
+      if [ -s "$KEYRING" ]; then
+        info "기존 키링 $KEYRING 으로 저장소 목록을 씁니다."
+        KEY_READY=1
+      fi
     fi
   fi
 
@@ -183,7 +199,9 @@ else
     notice "Docker 저장소에 $DISTRO_CODENAME 용 배포를 확인하지 못했습니다 ($RELEASE_URL). 네트워크 문제일 수도 있습니다. 아래 설치가 실패하면 https://download.docker.com/linux/$DISTRO_ID/dists/ 에서 가장 가까운 이전 릴리스 코드네임을 골라 $APT_LIST 를 직접 고치세요."
   fi
 
-  if [ "$DRY_RUN" -eq 1 ]; then
+  if [ "$KEY_READY" -eq 0 ]; then
+    info "GPG 키가 없어 $APT_LIST 를 쓰지 않습니다. 네트워크를 확인한 뒤 다시 실행하세요."
+  elif [ "$DRY_RUN" -eq 1 ]; then
     plan "$APT_LIST 에 기록: $REPO_LINE"
   else
     if printf '%s\n' "$REPO_LINE" | sudo tee "$APT_LIST" >/dev/null; then
@@ -211,12 +229,29 @@ PACKAGES=(docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-comp
 # 특히 마지막은 Docker Desktop 을 아직 지우지 않은 PC 에서 항상 걸린다. 그러면
 # docker-ce 와 compose 플러그인이 설치되지 않은 채 "이미 설치됨"으로 넘어가고,
 # 나중에 `docker compose` 가 없다는 오류를 만난다. 패키지로 직접 확인한다.
-if [ "$DRY_RUN" -eq 0 ] && dpkg -s docker-ce >/dev/null 2>&1; then
-  ok "docker-ce 가 이미 설치되어 있습니다 ($(dpkg-query -W -f='${Version}' docker-ce 2>/dev/null))"
+#
+# docker-ce 하나만 보면 compose 플러그인만 빠진 배포판도 "이미 설치됨"으로 넘어가므로
+# 목록 전체를 확인한다. 제거 후 설정 파일만 남은 상태(config-files)를 설치됨으로 세지 않도록
+# 상태 문자열이 " ok installed" 로 끝나는지 본다. 앞 단어는 사용자가 바라는 상태라서
+# apt-mark hold 로 고정한 패키지는 "hold ok installed" 가 되므로 그것도 설치됨으로 센다.
+# 읽기만 하므로 DRY RUN 에서도 확인한다.
+MISSING_PACKAGES=()
+for pkg in "${PACKAGES[@]}"; do
+  case "$(dpkg-query -W -f='${Status}' "$pkg" 2>/dev/null)" in
+    *' ok installed') ;;
+    *) MISSING_PACKAGES+=("$pkg") ;;
+  esac
+done
+
+if [ ${#MISSING_PACKAGES[@]} -eq 0 ]; then
+  ok "Docker Engine 패키지가 모두 설치되어 있습니다 (docker-ce $(dpkg-query -W -f='${Version}' docker-ce 2>/dev/null))"
 else
+  info "설치할 패키지: ${MISSING_PACKAGES[*]}"
   run sudo apt-get update -qq || fail "apt-get update 실패"
-  if run sudo apt-get install -y -qq "${PACKAGES[@]}"; then
-    ok_done "설치 완료: ${PACKAGES[*]}"
+  # 빠진 패키지만 설치한다. 목록 전체를 넘기면 이미 설치된 docker-ce 와 containerd.io 도
+  # 최신 버전으로 올라가고, 그 과정에서 dockerd 가 재시작돼 실행 중인 컨테이너가 멈춘다.
+  if run sudo apt-get install -y -qq "${MISSING_PACKAGES[@]}"; then
+    ok_done "설치 완료: ${MISSING_PACKAGES[*]}"
   else
     fail "Docker Engine 설치 실패. 위 apt 로그를 확인하세요."
   fi
