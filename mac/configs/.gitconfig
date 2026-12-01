@@ -2,9 +2,10 @@
 # 이 파일에 넣지 말고 ~/.gitconfig.local 에 작성한다. 아래 include 가 뒤에서 읽으므로
 # 같은 키를 다시 정의하면 로컬 값이 우선한다. 파일이 없으면 git 이 조용히 무시한다.
 #
-# windows/configs/.gitconfig 와 거의 같으나 아래 두 항목이 다르다.
-#   core.autocrlf  : Windows 는 true, macOS 는 input (커밋할 때만 LF 로 정규화)
-#   core.longpaths : Windows 전용 설정이라 여기에는 없다
+# windows/configs/.gitconfig 와 거의 같으나 아래 세 항목이 다르다.
+#   core.autocrlf           : Windows 는 true, macOS 는 input (커밋할 때만 LF 로 정규화)
+#   core.longpaths          : Windows 전용 설정이라 여기에는 없다
+#   core.precomposeunicode  : macOS 전용 설정이라 Windows 쪽에는 없다
 
 [user]
 	name = serena

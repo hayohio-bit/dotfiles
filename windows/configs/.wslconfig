@@ -6,7 +6,9 @@
 #   보유한 PC 중 가장 사양이 낮은 것에 맞춘다.
 #   .wslconfig 는 .gitconfig 의 [include] 같은 분기 수단이 없어 PC 별로 나눌 수 없으므로,
 #   여유가 있는 PC 에서는 복사한 뒤 $HOME\.wslconfig 를 직접 올려 쓴다.
-#   (bootstrap 은 덮어쓰기 전 $HOME\.wslconfig.bak 으로 백업한다.)
+#   (bootstrap 은 덮어쓰기 전 $HOME\.wslconfig.bak 으로 백업하고, .bak 이 이미 있으면
+#    .wslconfig.<날짜-시각>.bak 으로 남긴다. 직접 올린 뒤 bootstrap 을
+#    다시 실행하면 이 파일의 값으로 되돌아가므로, 재실행할 때는 -SkipConfigs 를 붙인다.)
 #
 #   호스트 RAM   memory   processors
 #   8GB          3GB      2
@@ -14,10 +16,10 @@
 #   32GB 이상    8GB      물리 코어의 절반
 #
 # 한계
-#   이 파일은 WSL VM(vmmem)에만 적용된다.
-#   Docker Desktop 의 Windows 측 프로세스(com.docker.backend, Electron GUI, 자동 업데이트)는
-#   여기서 제한되지 않는다. 그쪽 부하까지 없애려면 Docker Desktop 을 제거하고
-#   WSL 배포판 안에 Docker Engine 을 직접 설치해야 한다. (README "WSL 및 Docker 설정" 참고)
+#   이 파일은 WSL VM(vmmem)에만 적용된다. WSL 밖 Windows 프로세스의 부하는 제한하지 않는다.
+#   Docker 는 bootstrap 4단계가 WSL 배포판 안에 Docker Engine 으로 설치하므로 이 상한 안에서 돈다.
+#   Docker Desktop 이 남아 있으면 그 Windows 측 프로세스는 여기서 제한되지 않는다.
+#   (windows/README.md 의 "Docker" 절 참고)
 
 [wsl2]
 # 호스트에 최소 4GB 는 남겨 스와핑을 막는다. 상한을 너무 높이면 Windows 쪽이 밀리면서

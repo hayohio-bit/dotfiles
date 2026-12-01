@@ -15,11 +15,11 @@
 
 ```mermaid
 flowchart LR
-    subgraph repo["dotfiles 저장소"]
-        A["apps/scoop-apps.txt"]
-        B["apps/winget-apps.json"]
-        C["configs/mise.toml"]
-        D["scripts/install-docker-wsl.sh"]
+    subgraph repo["dotfiles 저장소 (Windows 기준)"]
+        A["windows/apps/scoop-apps.txt"]
+        B["windows/apps/winget-apps.json"]
+        C["windows/configs/mise.toml"]
+        D["windows/scripts/install-docker-wsl.sh"]
     end
 
     A --> S["Scoop<br/>관리자 권한 불필요"]
@@ -40,7 +40,7 @@ flowchart LR
 | 권한 | 관리형 PC 는 관리자 권한이 없을 수 있다 | 무권한으로 되는 것(Scoop)과 아닌 것(winget)을 분리 |
 | 버전 | 프로젝트마다 Java 17 / 21 이 갈린다 | 런타임만 따로 떼어 mise 에 맡김 |
 | 라이선스 | Docker Desktop 은 조직 규모에 따라 유료 | 데몬만 직접 설치 |
-| 이식성 | Windows 와 macOS 를 함께 쓴다 | OS 별 디렉터리로 분리, 설정 파일은 같은 내용 |
+| 이식성 | Windows 와 macOS 를 함께 쓴다 | OS 별 디렉터리로 분리, 설정 파일은 OS 고유 항목만 다르게 |
 
 ---
 
@@ -63,7 +63,7 @@ flowchart TD
 ### git 과 gh 가 목록에 없는 것처럼 보이는 이유
 
 두 도구는 **저장소를 clone 하는 시점에 이미 있어야 한다.** 닭과 달걀이다.
-그래서 README 1단계에서 winget 으로 먼저 깔고, 목록에는 재실행 시 상태 추적용으로만 남겼다.
+그래서 `windows/README.md` 2단계에서 winget 으로 먼저 깔고, 목록에는 재실행 시 상태 추적용으로만 남겼다.
 
 Scoop 목록에는 넣지 않는다. Windows 는 **시스템 PATH 를 사용자 PATH 보다 먼저** 탐색하는데,
 winget 은 시스템 PATH 에, Scoop 은 사용자 PATH 에 등록되기 때문이다.
@@ -252,13 +252,13 @@ VM 은 이미 있거나 쉽게 만들 수 있으므로, 데몬만 직접 두면 
 ```mermaid
 flowchart TB
     subgraph win["Windows"]
-        WCLI["docker CLI"]
         subgraph wvm["WSL2 VM · Ubuntu"]
+            WCLI["docker CLI<br/>WSL 터미널에서 실행"]
             WD["dockerd<br/>systemd 가 부팅 시 기동"]
             WC["컨테이너"]
+            WCLI --> WD
             WD --> WC
         end
-        WCLI --> WD
     end
 
     subgraph mac["macOS"]
@@ -273,8 +273,10 @@ flowchart TB
 ```
 
 Windows 는 **이미 WSL2 배포판이 있으므로 VM 이 늘지 않는다.**
-Docker Desktop 은 프로젝트용 배포판과 별개의 VM 을 하나 더 띄우므로,
-이 구성이 자원도 덜 쓴다.
+bootstrap 이 설치하는 docker CLI 도 WSL 안에 있다. PowerShell 에서 바로 쓰는 방법은
+`windows/README.md` 의 "PowerShell 에서 바로 쓰려면" 절에 선택 사항으로 정리했다.
+Docker Desktop 은 프로젝트용 배포판과 별개로 자체 배포판(`docker-desktop`)과
+Windows 측 프로세스를 함께 띄우므로, 이 구성이 자원도 덜 쓴다.
 
 ### 설치 스크립트가 하는 네 가지
 
@@ -392,7 +394,7 @@ sequenceDiagram
 | 설치 관리자에 인자가 필요한 패키지 | `windows/apps/winget-overrides.json` |
 | 기본 런타임 버전 변경 | 양쪽 `configs/mise.toml` (내용은 동일하게 유지) |
 | WSL 자원 상한 | `windows/configs/.wslconfig` |
-| 설치되지 않는 앱 안내 추가 | `install-manual-apps.ps1` · `install-manual-apps.sh` |
+| 설치되지 않는 앱 안내 추가 | `windows/install-manual-apps.ps1` · `mac/install-manual-apps.sh` |
 
 특정 프로젝트의 런타임 버전은 **이 저장소가 아니라 그 프로젝트에서** 정한다.
 

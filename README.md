@@ -38,8 +38,9 @@ dotfiles/
 
 ### 설정 파일을 공유하지 않는 이유
 
-`.gitconfig` 는 양쪽이 거의 같지만 `core.autocrlf` 값이 다르다
-(Windows 는 `true`, macOS 는 `input`). 값 하나 때문에 공유 디렉터리와
+`.gitconfig` 는 양쪽이 거의 같지만 세 줄이 다르다. `core.autocrlf` 값
+(Windows 는 `true`, macOS 는 `input`)과, 한쪽에만 있는 `core.longpaths`(Windows)·
+`core.precomposeunicode`(macOS)다. 이 몇 줄 때문에 공유 디렉터리와
 OS 별 오버레이를 만드는 것보다, 파일을 각자 두고 한쪽을 고칠 때 다른 쪽도 보는 편이
 구조가 단순하다. 항목이 더 늘어나면 그때 분리를 다시 검토한다.
 

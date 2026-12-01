@@ -140,7 +140,7 @@ gh --version
 rg --version           # ripgrep
 mise --version
 
-node -v                # v24.x.x   (mise 기본값 = 최신 LTS)
+node -v                # 최신 LTS 버전  (mise.toml 의 node = "lts")
 python --version       # Python 3.13.x
 java -version          # openjdk version "21.0.x"  (Temurin)
 ```
