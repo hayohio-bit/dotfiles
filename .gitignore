@@ -6,16 +6,21 @@
 .claude/settings.local.json
 
 # 로컬 전용 작업 공간
+# 고유한 이름의 디렉터리는 깊이와 관계없이 막는다.
 .shy/
 _shy/
 .ssunhy/
 .personal/
 _private/
-local/
-scratch/
-AGENTS.override.md
-CLAUDE.local.md
-handoff.md
+.grok/
+# local/ 과 scratch/ 는 흔한 이름이라 저장소 루트에 있을 때만 로컬 전용이다.
+/local/
+/scratch/
+# 루트의 개인 지침·자동화 표시 파일
+/AGENTS.override.md
+/CLAUDE.local.md
+/handoff.md
+/.autopilot
 
 # 비밀 정보
 .env
