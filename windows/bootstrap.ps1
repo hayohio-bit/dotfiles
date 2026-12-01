@@ -17,9 +17,9 @@
     3-1 단계가 configs/mise.toml 의 기본 버전을 설치한다.
 
     컨테이너 런타임도 Docker Desktop 을 쓰지 않는다. 4단계가 WSL2 배포판 안에
-    Docker Engine 을 설치한다. 자세한 배경은 README.md 의 "Docker" 절을 볼 것.
+    Docker Engine 을 설치한다. 자세한 배경은 windows/README.md 의 "Docker" 절을 볼 것.
 
-    git 과 gh 는 이 저장소를 clone 하는 시점에 이미 있어야 하므로 README 1단계에서
+    git 과 gh 는 이 저장소를 clone 하는 시점에 이미 있어야 하므로 README 2단계에서
     winget 으로 먼저 설치한다. Scoop 목록에는 넣지 않는다. winget 은 시스템 PATH 에,
     Scoop 은 사용자 PATH 에 등록되는데 Windows 는 시스템 PATH 를 먼저 탐색하므로,
     Scoop 으로 또 설치하면 쓰이지 않는 사본만 남는다.
@@ -58,7 +58,9 @@
 
 .PARAMETER HomePath
     설정 파일을 복사할 대상 디렉터리. 기본값은 $HOME.
-    빈 디렉터리를 지정하면 실제 홈을 건드리지 않고 새 PC 상황을 그대로 재현할 수 있다.
+    빈 디렉터리를 지정하면 설정 파일 배치를 새 PC 상황으로 재현할 수 있다.
+    실제 홈이 아니면 3-1 단계의 PATH 등록·프로필 수정을 건너뛰고, 5단계는 목록만 출력한다.
+    mise 런타임 설치(3-1)와 Docker Engine 설치(4)는 그대로 실행되므로 -SkipMise -SkipDocker 를 함께 쓴다.
 
 .PARAMETER DryRun
     실제 설치/복사 없이 수행할 작업만 출력한다. 새 PC 투입 전 검증용.
@@ -76,8 +78,9 @@
     아무것도 설치하지 않고 실행 계획만 확인한다.
 
 .EXAMPLE
-    .\bootstrap.ps1 -SkipScoop -SkipWinget -HomePath C:\temp\newpc
+    .\bootstrap.ps1 -SkipScoop -SkipWinget -SkipMise -SkipDocker -HomePath C:\temp\newpc
     설정 파일 배치만 격리된 디렉터리에 재현해 결과를 확인한다.
+    -SkipMise 와 -SkipDocker 를 빼면 mise 런타임과 WSL Docker Engine 은 실제 환경에 설치된다.
 #>
 [CmdletBinding()]
 param(
@@ -156,6 +159,15 @@ $overrideList   = Join-Path $appsDir 'winget-overrides.json'
 # 설정만 홈 아래라는 점이 헷갈리기 쉽다. config 를 %LOCALAPPDATA% 에 두면 mise 가
 # 읽지 않아 `mise install` 이 아무것도 설치하지 않고 조용히 성공한다.
 $miseConfigFile = Join-Path $HomePath '.config\mise\config.toml'
+
+# -HomePath 가 실제 홈인지 판정한다. "$HOME\" 나 상대 경로처럼 표기만 다른 경우도 실제 홈으로
+# 봐야 하므로 절대 경로로 바꾸고 끝의 \ 를 뗀 뒤 비교한다. (-eq 는 대소문자를 구분하지 않는다)
+function Get-NormalizedPath {
+    param([string]$Path)
+    try { $Path = (Resolve-Path -Path $Path -ErrorAction Stop).ProviderPath } catch { }
+    return [IO.Path]::GetFullPath($Path).TrimEnd('\')
+}
+$isRealHome = ((Get-NormalizedPath $HomePath) -eq (Get-NormalizedPath $HOME))
 
 # shim 경로는 실제 LOCALAPPDATA 를 따른다. -HomePath 로 가짜 홈을 지정한 검증 실행에서는
 # 아래 3-1 단계가 PATH 등록 자체를 건너뛰므로 이 값이 쓰이지 않는다.
@@ -245,7 +257,20 @@ if (-not $SkipScoop) {
         try {
             Write-Info 'Scoop 설치 중...'
             [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-            Invoke-RestMethod -Uri 'https://get.scoop.sh' | Invoke-Expression
+            $scoopInstaller = Invoke-RestMethod -Uri 'https://get.scoop.sh'
+
+            # Scoop 설치 스크립트는 관리자 권한으로 실행되면 설치를 거부한다. 이 스크립트는
+            # winget 단계 때문에 관리자 실행을 권장하므로, 공식 옵션 -RunAsAdmin 으로 그 검사를 끈다.
+            # Scoop 은 이 옵션을 줘도 사용자 프로필 아래(~\scoop)에 설치된다.
+            $scoopArgs = @{}
+            if ($isAdmin) { $scoopArgs.RunAsAdmin = $true }
+
+            # 설치 스크립트는 파일 경로 없이 실행되면 실패할 때 exit 대신 break 로 빠져나온다.
+            # break 는 반복문을 찾을 때까지 호출 스택을 거슬러 올라가므로, 감싸는 반복문이 없으면
+            # 이 bootstrap 전체가 경고 요약 없이 끝난다. 한 번만 도는 반복문으로 그 break 를 받는다.
+            foreach ($once in 1) {
+                & ([scriptblock]::Create($scoopInstaller)) @scoopArgs
+            }
             $env:Path = "$env:USERPROFILE\scoop\shims;$env:Path"
             if (Get-Command scoop -ErrorAction SilentlyContinue) {
                 Write-Ok 'Scoop 설치 완료'
@@ -542,7 +567,9 @@ if (-not $SkipWinget) {
                     Write-Info "이미 설치된 제품에 구성 요소 추가: $installPath"
                     $modifyArgs = @(
                         'modify'
-                        '--installPath', $installPath
+                        # Start-Process 는 배열 원소를 따옴표 없이 공백으로 잇는다. 기본 설치 경로
+                        # "C:\Program Files (x86)\..." 가 공백에서 잘리지 않도록 직접 감싼다.
+                        '--installPath', "`"$installPath`""
                         '--add', 'Microsoft.VisualStudio.Workload.VCTools'
                         '--includeRecommended'
                         '--quiet', '--wait', '--norestart'
@@ -629,8 +656,12 @@ if (-not $SkipConfigs) {
                 Write-Info "대상 디렉터리 생성: $targetDir"
             }
             if (Test-Path $target) {
-                # 기존 설정을 덮어쓰기 전에 항상 백업본을 남긴다.
+                # 기존 설정을 덮어쓰기 전에 항상 백업본을 남긴다. 첫 백업은 .bak 이고,
+                # 이미 있으면 시각을 붙인다. 고정 이름을 다시 쓰면 재실행이 첫 실행 전 원본을 지운다.
                 $backup = "$target.bak"
+                if (Test-Path $backup) {
+                    $backup = "$target.$(Get-Date -Format 'yyyyMMdd-HHmmss').bak"
+                }
                 Copy-Item -Path $target -Destination $backup -Force
                 Write-Info "기존 파일 백업: $backup"
                 if ($item.Source -eq '.gitconfig') {
@@ -676,7 +707,6 @@ else {
 if (-not $SkipMise) {
     Write-Step '3-1. mise 런타임'
 
-    $isRealHome = ($HomePath -eq $HOME)
     if (-not $isRealHome) {
         Write-Info "-HomePath 가 실제 홈이 아니므로 PATH 등록과 프로필 수정을 건너뜁니다."
     }
@@ -860,6 +890,9 @@ if (-not $SkipDocker) {
                     ForEach-Object { $_.Trim() } |
                     Where-Object { $_ -and $_ -notlike 'docker-desktop*' }
             )
+            # wsl.exe 가 0 이 아닌 코드로 끝나면(배포판이 하나도 없을 때 등) 출력은 배포판 목록이
+            # 아니라 안내 문구다. 그 문구를 배포판 이름으로 받지 않도록 목록을 비운다.
+            if ($LASTEXITCODE -ne 0) { $distros = @() }
         }
         finally {
             [Console]::OutputEncoding = $prevEncoding
@@ -930,6 +963,9 @@ $manualScript = Join-Path $PSScriptRoot 'install-manual-apps.ps1'
 if (Test-Path $manualScript) {
     if ($DryRun) {
         Write-Info "실행 예정: $manualScript"
+    } elseif (-not $isRealHome) {
+        # -HomePath 격리 검증에서는 브라우저로 다운로드 페이지를 열지 않고 목록만 출력한다.
+        & $manualScript -ListOnly
     } else {
         & $manualScript
     }

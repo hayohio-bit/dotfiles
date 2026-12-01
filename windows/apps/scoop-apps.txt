@@ -7,7 +7,7 @@
 # - 여기 있는 개발 툴체인은 winget 목록과 중복되지 않도록 winget-apps.json 에서 제외되어 있다.
 #
 # git 과 gh 는 여기에 두지 않는다.
-# 저장소를 clone 하려면 그 전에 이미 있어야 하므로 README 1단계에서 winget 으로 설치하며,
+# 저장소를 clone 하려면 그 전에 이미 있어야 하므로 README 2단계에서 winget 으로 설치하며,
 # winget 은 시스템 PATH 에, Scoop 은 사용자 PATH 에 등록된다. Windows 는 시스템 PATH 를
 # 먼저 탐색하므로 Scoop 으로 또 설치해도 winget 쪽이 계속 쓰이고 Scoop 사본은 방치된다.
 # 추적은 winget-apps.json 이 담당한다.
