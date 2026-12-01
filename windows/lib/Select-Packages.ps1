@@ -287,6 +287,8 @@ function Show-PackagePicker {
 
     .OUTPUTS
         선택된 항목 배열. 사용자가 Esc 로 취소하면 $null.
+        아무것도 고르지 않고 확정하면 빈 배열이다. 빈 배열을 그냥 return 하면 호출부에서
+        $null 이 되어 취소와 구분되지 않으므로, 배열을 돌려주는 곳은 모두 ,@(...) 로 감싼다.
     #>
     param(
         [Parameter(Mandatory)][object[]]$Items,
@@ -296,7 +298,7 @@ function Show-PackagePicker {
     # 입력이 리다이렉트된 환경(자동화, 파이프)에서는 화면을 띄우지 않는다.
     if ([Console]::IsInputRedirected) {
         Write-Warning '대화형 입력을 쓸 수 없어 선택 화면을 건너뜁니다. 미설치 항목 전체를 선택합니다.'
-        return @($Items | Where-Object { -not $_.Installed })
+        return ,@($Items | Where-Object { -not $_.Installed })
     }
 
     # 그룹 머리글과 항목을 한 줄씩 차지하는 평면 목록으로 만든다.
@@ -317,7 +319,7 @@ function Show-PackagePicker {
     }
 
     $selectable = @(0..($rows.Count - 1) | Where-Object { $rows[$_].Kind -eq 'item' })
-    if ($selectable.Count -eq 0) { return @() }
+    if ($selectable.Count -eq 0) { return ,@() }
 
     $cursor = $selectable[0]
     $offset = 0
@@ -359,7 +361,7 @@ function Show-PackagePicker {
             'Spacebar' { $rows[$cursor].Selected = -not $rows[$cursor].Selected }
             'Enter'  {
                 Clear-Host
-                return @($rows | Where-Object { $_.Kind -eq 'item' -and $_.Selected } | ForEach-Object { $_.Item })
+                return ,@($rows | Where-Object { $_.Kind -eq 'item' -and $_.Selected } | ForEach-Object { $_.Item })
             }
             'Escape' { Clear-Host; return $null }
             default {

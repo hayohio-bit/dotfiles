@@ -94,7 +94,9 @@ Windows 11 의 기본 실행 정책은 `Restricted` 라 `.\bootstrap.ps1` 이 �
 powershell -ExecutionPolicy Bypass -File .\bootstrap.ps1 -DryRun
 ```
 
-`설치 예정:` 목록과 `winget import 예정:` 이 출력되고 `경고 없이 종료되었습니다` 로 끝나면 정상이다.
+`설치 예정:` 목록과 `winget import 예정:` 이 출력되면 정상이다.
+WSL 을 아직 설치하지 않은 새 PC 에서는 4단계가 WSL 관련 경고를 남긴다. 마지막 경고 요약에
+WSL 항목만 있으면 정상이고, WSL 은 6단계에서 마무리한다.
 `목록 파일 없음` 경고가 뜨면 `apps\` 폴더까지 제대로 받았는지 확인한다.
 
 이상이 없으면 실제로 실행한다.
@@ -483,12 +485,14 @@ dotfiles/
 | `-SkipDocker` | WSL Docker Engine 설치(4) 생략 |
 | `-WslDistro <이름>` | Docker Engine 을 넣을 WSL 배포판 지정 (기본값: WSL 기본 배포판) |
 | `-UpgradeExisting` | winget 단계에서 이미 설치된 앱도 최신 버전으로 갱신 |
-| `-HomePath <경로>` | 설정 파일 복사 대상 지정 (기본값 `$HOME`). 기본값이 아니면 3-1 단계의 PATH·프로필 등록도 건너뛴다 |
+| `-HomePath <경로>` | 설정 파일 복사 대상 지정 (기본값 `$HOME`). 기본값이 아니면 3-1 단계의 PATH·프로필 등록을 건너뛰고, 5단계는 목록만 출력한다 |
 
-`-HomePath` 는 빈 디렉터리를 지정해 실제 홈을 건드리지 않고 배치 결과를 확인할 때 쓴다.
+`-HomePath` 는 빈 디렉터리를 지정해 설정 파일 배치 결과를 확인할 때 쓴다.
+mise 런타임 설치(3-1)와 WSL Docker Engine 설치(4)는 `-HomePath` 와 관계없이 실제 환경에
+실행되므로, 실제 환경을 건드리지 않으려면 `-SkipMise -SkipDocker` 를 함께 붙인다.
 
 ```powershell
-.\bootstrap.ps1 -SkipScoop -SkipWinget -HomePath C:\temp\newpc
+.\bootstrap.ps1 -SkipScoop -SkipWinget -SkipMise -SkipDocker -HomePath C:\temp\newpc
 ```
 
 ## 앱 목록 분담 원칙
@@ -731,6 +735,8 @@ swap=2GB
 값은 **보유한 PC 중 가장 사양이 낮은 것에 맞춰** 두었다. `.wslconfig` 는 `.gitconfig` 의
 `[include]` 같은 분기 수단이 없어 PC 별로 나눌 수 없으므로, 여유가 있는 PC 에서는 복사한 뒤
 `$HOME\.wslconfig` 를 직접 올려 쓴다. 조정 기준은 파일 머리말의 표를 참고한다.
+직접 올린 뒤 bootstrap 을 다시 실행하면 저장소 값으로 되돌아간다(이전 파일은 백업본으로 남는다).
+재실행할 때는 `-SkipConfigs` 를 붙이거나, 실행 후 백업본의 값을 다시 옮긴다.
 
 `processors` 가 CPU 급등에 대한 직접적인 제동 장치다. 물리 코어 수보다 반드시 낮게 잡는다.
 
@@ -755,7 +761,7 @@ Docker Desktop 은 그 VM 과 GUI 를 묶어 파는 상용 제품으로,
 일정 규모 이상의 조직에서는 유상 구독이 필요하다.
 
 이미 WSL2 배포판이 있으므로 VM 은 이미 하나 있다. 그 안에 데몬만 넣으면 된다.
-Desktop 은 프로젝트용 배포판과 **별개의 WSL VM 을 하나 더** 띄우고, Windows 측
+Desktop 은 프로젝트용 배포판과 별개로 자체 배포판(`docker-desktop`)을 하나 더 추가하고, Windows 측
 프로세스(`com.docker.backend`, Electron GUI, 자동 업데이트)도 함께 돈다.
 이것들이 사라지므로 자원 사용도 줄어든다. 명령과 이미지는 완전히 동일하다.
 
@@ -863,8 +869,11 @@ Get-Command git, node, python, java | Select-Object Name, Source
 
 ### `$HOME\.gitconfig` — 덮어써짐, 확인 필요
 
-**덮어쓰기가 일어나는 유일한 항목이다.** 내용이 이미 같으면 건너뛰지만,
-다르면 `.gitconfig.bak` 으로 백업한 뒤 이 리포지토리의 설정으로 교체한다.
+3단계가 복사하는 설정 파일 세 개(`.gitconfig`, `.wslconfig`, mise 의 `config.toml`)는 모두
+덮어쓰기 대상이고, 그중 PC 고유 설정이 들어 있기 쉬운 것이 `.gitconfig` 다.
+내용이 이미 같으면 건너뛰지만, 다르면 백업한 뒤 이 리포지토리의 설정으로 교체한다.
+첫 백업은 `.gitconfig.bak` 이고, `.bak` 이 이미 있으면 `.gitconfig.<날짜-시각>.bak` 으로 따로 남겨
+첫 실행 전 원본이 덮어써지지 않게 한다.
 
 이미 git 을 설정해둔 PC 라면 실행 전에 현재 설정을 확인해둔다.
 
