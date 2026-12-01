@@ -754,7 +754,31 @@ if (-not $SkipMise) {
                         [Microsoft.Win32.RegistryValueKind]::ExpandString
                     )
                     Write-Ok "사용자 PATH 에 추가: $miseShims"
-                    Write-Info '새 터미널부터 적용된다.'
+
+                    # 레지스트리를 직접 쓰면 실행 중인 프로그램에는 변경이 알려지지 않는다.
+                    # Microsoft 문서가 안내하는 대로 WM_SETTINGCHANGE 를 "Environment" 인자로 모든
+                    # 최상위 창에 보내, 시작 메뉴를 띄우는 Explorer 같은 프로그램이 새 PATH 를 다시
+                    # 읽게 한다. 응답하지 않는 창이 있어도 5초 뒤 진행한다(SMTO_ABORTIFHUNG).
+                    try {
+                        if (-not ('Dotfiles.NativeMethods' -as [type])) {
+                            Add-Type -Namespace Dotfiles -Name NativeMethods -MemberDefinition @'
+[DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+public static extern IntPtr SendMessageTimeout(IntPtr hWnd, uint Msg, UIntPtr wParam, string lParam, uint fuFlags, uint uTimeout, out UIntPtr lpdwResult);
+'@
+                        }
+                        $HWND_BROADCAST = [IntPtr]0xffff
+                        $WM_SETTINGCHANGE = 0x1A
+                        $SMTO_ABORTIFHUNG = 2
+                        $result = [UIntPtr]::Zero
+                        [void][Dotfiles.NativeMethods]::SendMessageTimeout(
+                            $HWND_BROADCAST, $WM_SETTINGCHANGE, [UIntPtr]::Zero, 'Environment',
+                            $SMTO_ABORTIFHUNG, 5000, [ref]$result
+                        )
+                    }
+                    catch {
+                        Write-Info 'PATH 변경 알림을 보내지 못함. 시작 메뉴로 띄운 프로그램에 반영되지 않으면 로그아웃 후 다시 로그인할 것'
+                    }
+                    Write-Info '새로 여는 터미널과 프로그램부터 적용된다.'
                 }
                 $envKey.Close()
 
