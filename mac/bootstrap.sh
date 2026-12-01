@@ -9,10 +9,11 @@
 # 사용법:
 #   ./bootstrap.sh                     전체 실행
 #   ./bootstrap.sh --dry-run           아무것도 설치하지 않고 계획만 출력
-#   ./bootstrap.sh --skip-brew         Homebrew 설치 단계 생략
-#   ./bootstrap.sh --skip-configs      설정 파일 복사 생략
+#   ./bootstrap.sh --skip-brew         Homebrew·Brewfile 설치와 셸 설정(1~2-3단계) 생략
+#   ./bootstrap.sh --skip-configs      설정 파일 복사와 mise 런타임 설치(3~3-1단계) 생략
 #   ./bootstrap.sh --upgrade-existing  이미 설치된 항목도 최신 버전으로 갱신
-#   ./bootstrap.sh --home-path DIR     설정 파일 복사 대상 지정 (기본값 $HOME)
+#   ./bootstrap.sh --home-path DIR     설정·셸 파일을 둘 홈 지정 (기본값 $HOME)
+#                                      실제 홈이 아니면 mise install 을 건너뛰고 4단계는 목록만 출력
 #
 # macOS 기본 bash 는 3.2 이므로 연관 배열 등 4.x 문법은 쓰지 않는다.
 
@@ -51,8 +52,18 @@ fail() {
 }
 plan() { printf '  %s[계획] %s%s\n' "$C_MAGENTA" "$1" "$C_RESET"; }
 
+# 덮어쓰기 전에 남길 백업 경로를 출력한다. 첫 백업은 <파일>.bak 이고, 이미 있으면
+# 시각을 붙인다. 고정 이름을 다시 쓰면 재실행이 첫 실행 전 원본을 지운다.
+backup_path() {
+  if [ -e "$1.bak" ]; then
+    printf '%s.%s.bak' "$1" "$(date +%Y%m%d-%H%M%S)"
+  else
+    printf '%s.bak' "$1"
+  fi
+}
+
 usage() {
-  sed -n '3,20p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+  sed -n '3,17p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
   exit 0
 }
 
@@ -80,6 +91,13 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
+
+# --home-path 가 실제 홈인지 판정한다. "$HOME/" 나 상대 경로, 심볼릭 링크처럼 표기만 다른
+# 경우도 실제 홈으로 봐야 하므로 실제 경로로 바꿔 비교한다. 아직 없는 디렉터리는 실제 홈이 아니다.
+IS_REAL_HOME=0
+if [ -d "$HOME_PATH" ] && [ "$(cd "$HOME_PATH" && pwd -P)" = "$(cd "$HOME" && pwd -P)" ]; then
+  IS_REAL_HOME=1
+fi
 
 printf '\n개발환경 자동 구축 시작\n'
 printf '  스크립트 위치 : %s\n' "$SCRIPT_DIR"
@@ -158,12 +176,28 @@ else
     plan "Homebrew 설치 (install.sh, sudo 암호 입력 필요)"
   else
     info "Homebrew 를 설치합니다. 관리자 암호를 요구할 수 있습니다."
-    if /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"; then
+    # 내려받기와 실행을 나눈다. `bash -c "$(curl ...)"` 한 줄로 쓰면 curl 이 실패했을 때
+    # 빈 문자열을 실행해 종료 코드 0 이 나오므로, 설치 실패가 "설치 완료"로 보고된다.
+    if ! BREW_INSTALLER="$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)" \
+       || [ -z "$BREW_INSTALLER" ]; then
+      fail "Homebrew 설치 스크립트를 내려받지 못했습니다. 네트워크를 확인하거나 https://brew.sh 를 참고해 직접 설치한 뒤 다시 실행하세요."
+    elif /bin/bash -c "$BREW_INSTALLER" && [ -x "$BREW_PREFIX/bin/brew" ]; then
       eval "$("$BREW_PREFIX/bin/brew" shellenv)"
       ok "Homebrew 설치 완료"
     else
       fail "Homebrew 설치 실패. https://brew.sh 를 참고해 직접 설치한 뒤 다시 실행하세요."
     fi
+  fi
+fi
+
+# 위에서 uname -m 으로 정한 경로는 기본값일 뿐이다. Intel Mac 에서 옮겨 온 Apple Silicon 처럼
+# /usr/local 에 brew 가 남아 있으면 실제 위치와 다르므로, brew 를 찾았으면 그 접두사를 따른다.
+# 아래 .zprofile, keg-only PATH, docker compose 경로가 모두 이 값을 쓴다.
+if command -v brew >/dev/null 2>&1; then
+  ACTUAL_BREW_PREFIX="$(brew --prefix 2>/dev/null)"
+  if [ -n "$ACTUAL_BREW_PREFIX" ] && [ "$ACTUAL_BREW_PREFIX" != "$BREW_PREFIX" ]; then
+    info "실제 Homebrew 경로가 $ACTUAL_BREW_PREFIX 이므로 이 경로를 씁니다."
+    BREW_PREFIX="$ACTUAL_BREW_PREFIX"
   fi
 fi
 
@@ -177,6 +211,9 @@ if [ "$SKIP_BREW" -eq 0 ]; then
     ok "~/.zprofile 에 brew shellenv 가 이미 있습니다."
   elif [ "$DRY_RUN" -eq 1 ]; then
     plan "~/.zprofile 에 brew shellenv 추가"
+  elif [ ! -x "$BREW_PREFIX/bin/brew" ]; then
+    # brew 가 없는데 shellenv 줄을 넣으면 셸을 열 때마다 "no such file" 오류가 출력된다.
+    info "brew 가 설치되지 않아 ~/.zprofile 에 shellenv 를 추가하지 않습니다."
   else
     {
       printf '\n# Homebrew (dotfiles/mac/bootstrap.sh 가 추가함)\n'
@@ -400,7 +437,7 @@ else
 
     if [ "$DRY_RUN" -eq 1 ]; then
       if [ -f "$dest" ]; then
-        plan "$name 복사 (기존 파일은 $name.bak 으로 백업)"
+        plan "$name 복사 (기존 파일은 $(basename "$(backup_path "$dest")") 으로 백업)"
       else
         plan "$name 복사 -> $dest"
       fi
@@ -408,8 +445,9 @@ else
     fi
 
     if [ -f "$dest" ]; then
-      if cp -p "$dest" "$dest.bak"; then
-        info "기존 $name 을 $name.bak 으로 백업했습니다."
+      backup="$(backup_path "$dest")"
+      if cp -p "$dest" "$backup"; then
+        info "기존 $name 을 $(basename "$backup") 으로 백업했습니다."
       else
         fail "$name 백업 실패. 덮어쓰지 않고 건너뜁니다."
         continue
@@ -435,17 +473,17 @@ else
   elif [ "$DRY_RUN" -eq 1 ]; then
     plan "mise.toml 복사 -> $MISE_DEST"
   else
-    if mkdir -p "$(dirname "$MISE_DEST")"; then
-      if [ -f "$MISE_DEST" ]; then
-        cp -p "$MISE_DEST" "$MISE_DEST.bak" \
-          && info "기존 config.toml 을 config.toml.bak 으로 백업했습니다." \
-          || fail "mise config.toml 백업 실패."
-      fi
+    MISE_BACKUP="$(backup_path "$MISE_DEST")"
+    if ! mkdir -p "$(dirname "$MISE_DEST")"; then
+      fail "$(dirname "$MISE_DEST") 를 만들지 못했습니다."
+    elif [ -f "$MISE_DEST" ] && ! cp -p "$MISE_DEST" "$MISE_BACKUP"; then
+      # 위 .gitconfig 반복문과 같이, 백업하지 못한 파일은 덮어쓰지 않는다.
+      fail "mise config.toml 백업 실패. 덮어쓰지 않고 건너뜁니다."
+    else
+      [ -f "$MISE_BACKUP" ] && info "기존 config.toml 을 $(basename "$MISE_BACKUP") 으로 백업했습니다."
       cp "$MISE_SRC" "$MISE_DEST" \
         && ok "mise.toml -> $MISE_DEST" \
         || fail "mise.toml 복사 실패."
-    else
-      fail "$(dirname "$MISE_DEST") 를 만들지 못했습니다."
     fi
   fi
 fi
@@ -459,6 +497,10 @@ step "3-1. mise 런타임 설치"
 
 if [ "$SKIP_CONFIGS" -eq 1 ]; then
   info "--skip-configs 로 설정을 배치하지 않아 건너뜁니다."
+elif [ "$IS_REAL_HOME" -eq 0 ]; then
+  # mise 는 --home-path 가 아니라 실제 홈의 설정을 읽고, 런타임도 실제 홈 아래에 설치한다.
+  # 격리 검증이라는 --home-path 의 목적과 어긋나므로 실행하지 않는다.
+  info "--home-path 가 실제 홈이 아니므로 mise install 을 건너뜁니다."
 elif ! command -v mise >/dev/null 2>&1; then
   if [ "$DRY_RUN" -eq 1 ]; then
     plan "mise install (configs/mise.toml 의 기본 버전 설치)"
@@ -482,10 +524,15 @@ fi
 # ---------------------------------------------------------------------------
 step "4. 수동 설치 확인 대상"
 
-if [ -x "$SCRIPT_DIR/install-manual-apps.sh" ]; then
+# -x 가 아니라 -f 로 보고 bash 로 호출한다. README 는 실행 권한이 없을 때
+# `bash bootstrap.sh` 로 실행하라고 안내하는데, 그 경우 이 파일에도 실행 권한이 없다.
+if [ -f "$SCRIPT_DIR/install-manual-apps.sh" ]; then
   MANUAL_ARGS=()
-  [ "$DRY_RUN" -eq 1 ] && MANUAL_ARGS+=(--list-only)
-  "$SCRIPT_DIR/install-manual-apps.sh" "${MANUAL_ARGS[@]+"${MANUAL_ARGS[@]}"}" \
+  # --home-path 격리 검증에서는 브라우저로 다운로드 페이지를 열지 않는다.
+  if [ "$DRY_RUN" -eq 1 ] || [ "$IS_REAL_HOME" -eq 0 ]; then
+    MANUAL_ARGS+=(--list-only)
+  fi
+  bash "$SCRIPT_DIR/install-manual-apps.sh" "${MANUAL_ARGS[@]+"${MANUAL_ARGS[@]}"}" \
     || fail "install-manual-apps.sh 실행 중 오류가 발생했습니다."
 else
   info "install-manual-apps.sh 가 없어 건너뜁니다."
